@@ -1,0 +1,247 @@
+{
+  "name": "HELPER: Widget Config API",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "widget-config",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-widget-config",
+      "name": "Webhook: Get Config",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [240, 300],
+      "webhookId": "widget-config-api"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.query.api_key }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "check-api-key",
+      "name": "Has API Key?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"error\": \"Missing api_key parameter\",\n  \"message\": \"Please provide api_key in query string\"\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "error-missing-key",
+      "name": "Error: Missing Key",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 180]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT \n  cs.client_id,\n  cs.domain,\n  cs.brand_name,\n  cs.logo_url,\n  cs.primary_color,\n  cs.secondary_color,\n  cs.enabled_services,\n  cs.has_partners,\n  cs.widget_position,\n  cs.welcome_message\nFROM public.client_settings cs\nJOIN public.api_keys ak ON ak.api_key = cs.api_key\nWHERE cs.api_key = '{{ $json.query.api_key }}'\n  AND ak.is_active = true\n  AND cs.status = 'active';"
+      },
+      "id": "get-config",
+      "name": "Supabase: Get Config",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [680, 400],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.length }}",
+              "operation": "largerEqual",
+              "value2": 1
+            }
+          ]
+        }
+      },
+      "id": "config-found",
+      "name": "Config Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              },
+              {
+                "name": "Access-Control-Allow-Methods",
+                "value": "GET, OPTIONS"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "public, max-age=300"
+              }
+            ]
+          }
+        }
+      },
+      "id": "success-response",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"error\": \"Invalid or inactive API key\",\n  \"message\": \"Please check your API key or contact support\"\n}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "error-invalid-key",
+      "name": "Error: Invalid Key",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Update API key usage\nconst apiKey = $input.item.json.query.api_key;\n\nreturn {\n  json: $input.first().json\n};"
+      },
+      "id": "format-output",
+      "name": "Format Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE public.api_keys\nSET \n  last_used_at = NOW(),\n  usage_count = usage_count + 1\nWHERE api_key = '{{ $json.query.api_key }}';"
+      },
+      "id": "update-usage",
+      "name": "Update Usage Stats",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [680, 520],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Get Config": {
+      "main": [
+        [
+          {
+            "node": "Has API Key?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has API Key?": {
+      "main": [
+        [
+          {
+            "node": "Supabase: Get Config",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update Usage Stats",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error: Missing Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: Get Config": {
+      "main": [
+        [
+          {
+            "node": "Config Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config Found?": {
+      "main": [
+        [
+          {
+            "node": "Format Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error: Invalid Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Output": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-10-31T00:00:00.000Z",
+  "versionId": "1"
+}
