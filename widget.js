@@ -1,6 +1,6 @@
 /**
  * AI Widget for Hospitality Platform
- * Version: 2.0.0 - Premium UI Edition
+ * Version: 3.0.0 - Enhanced Premium UI Edition
  */
 
 (function () {
@@ -29,6 +29,8 @@
     isLoading: false,
     currentTaskId: null,
     pollingTimer: null,
+    isAtBottom: true,
+    lastMessageTime: null,
   };
 
   class AIWidget {
@@ -107,12 +109,12 @@
       }`;
 
       this.container.innerHTML = `
-        <div class="ai-widget-button" id="ai-widget-button">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button class="ai-widget-button" id="ai-widget-button" aria-label="Open AI Assistant Chat">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
-          <span class="ai-widget-badge" id="ai-widget-badge" style="display: none;">0</span>
-        </div>
+          <span class="ai-widget-badge" id="ai-widget-badge" style="display: none;" aria-live="polite">0</span>
+        </button>
 
         <div class="ai-widget-window" id="ai-widget-window">
           <div class="ai-widget-header">
@@ -154,22 +156,27 @@
             <div class="ai-widget-welcome">
               <p>${state.config.welcome_message}</p>
             </div>
+            <button class="ai-widget-scroll-bottom" id="ai-widget-scroll-bottom" aria-label="Scroll to bottom">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
           </div>
 
           <div class="ai-widget-input-container">
             <div class="ai-widget-input-wrapper">
-              <textarea class="ai-widget-input" id="ai-widget-input" placeholder="Type your message... (Shift+Enter for new line)" rows="1" autocomplete="off"></textarea>
+              <textarea class="ai-widget-input" id="ai-widget-input" placeholder="Type your message... (Shift+Enter for new line)" rows="1" autocomplete="off" aria-label="Message input"></textarea>
               <div class="ai-widget-input-actions">
-                <button class="ai-widget-voice-btn" id="ai-widget-voice-btn" title="Voice input">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <button class="ai-widget-voice-btn" id="ai-widget-voice-btn" title="Voice input" aria-label="Voice input (coming soon)">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
                     <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
                     <line x1="12" y1="19" x2="12" y2="23"></line>
                     <line x1="8" y1="23" x2="16" y2="23"></line>
                   </svg>
                 </button>
-                <button class="ai-widget-send-btn" id="ai-widget-send-btn">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <button class="ai-widget-send-btn" id="ai-widget-send-btn" aria-label="Send message">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <line x1="22" y1="2" x2="11" y2="13"></line>
                     <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
                   </svg>
@@ -241,6 +248,7 @@
         const cartBtn = document.getElementById("ai-widget-cart-btn");
         const cartClose = document.getElementById("ai-widget-cart-close");
         const voiceBtn = document.getElementById("ai-widget-voice-btn");
+        const scrollBottomBtn = document.getElementById("ai-widget-scroll-bottom");
 
         if (!button || !minimizeBtn || !closeBtn || !sendBtn || !input) {
           console.error("❌ Widget elements not found, retrying...");
@@ -248,7 +256,12 @@
           return;
         }
 
-        button.addEventListener("click", () => this.toggleWidget());
+        // Add ripple effect to main button
+        button.addEventListener("click", (e) => {
+          this.createRipple(e, button);
+          this.toggleWidget();
+        });
+
         minimizeBtn.addEventListener("click", () => this.toggleWidget());
         closeBtn.addEventListener("click", () => this.toggleWidget());
         sendBtn.addEventListener("click", () => this.sendMessage());
@@ -267,6 +280,21 @@
         if (cartBtn) cartBtn.addEventListener("click", () => this.toggleCart());
         if (cartClose)
           cartClose.addEventListener("click", () => this.toggleCart());
+
+        // Scroll to bottom button
+        if (scrollBottomBtn) {
+          scrollBottomBtn.addEventListener("click", () => {
+            this.scrollToBottom(true);
+          });
+        }
+
+        // Monitor scroll position
+        this.messageContainer = document.getElementById("ai-widget-messages");
+        if (this.messageContainer) {
+          this.messageContainer.addEventListener("scroll", () => {
+            this.handleScroll();
+          });
+        }
 
         // Voice button with recording animation
         if (voiceBtn) {
@@ -293,6 +321,85 @@
       textarea.style.height = "auto";
       const newHeight = Math.min(textarea.scrollHeight, 120);
       textarea.style.height = newHeight + "px";
+    }
+
+    createRipple(event, element) {
+      const ripple = document.createElement("span");
+      ripple.classList.add("ai-widget-button-ripple");
+
+      const rect = element.getBoundingClientRect();
+      const size = Math.max(rect.width, rect.height);
+      const x = event.clientX - rect.left - size / 2;
+      const y = event.clientY - rect.top - size / 2;
+
+      ripple.style.width = ripple.style.height = size + "px";
+      ripple.style.left = x + "px";
+      ripple.style.top = y + "px";
+
+      element.appendChild(ripple);
+
+      setTimeout(() => ripple.remove(), 600);
+    }
+
+    handleScroll() {
+      const container = this.messageContainer;
+      if (!container) return;
+
+      const scrollButton = document.getElementById("ai-widget-scroll-bottom");
+      const isNearBottom =
+        container.scrollHeight - container.scrollTop - container.clientHeight <
+        100;
+
+      state.isAtBottom = isNearBottom;
+
+      if (scrollButton) {
+        if (isNearBottom) {
+          scrollButton.classList.remove("visible");
+        } else {
+          scrollButton.classList.add("visible");
+        }
+      }
+    }
+
+    showToast(message, type = "default", duration = 3000) {
+      const toast = document.createElement("div");
+      toast.className = `ai-widget-toast ${type}`;
+      toast.innerHTML = `
+        ${
+          type === "success"
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+            : type === "error"
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>'
+        }
+        <span>${message}</span>
+      `;
+
+      document.body.appendChild(toast);
+
+      setTimeout(() => toast.classList.add("visible"), 10);
+
+      setTimeout(() => {
+        toast.classList.remove("visible");
+        setTimeout(() => toast.remove(), 300);
+      }, duration);
+    }
+
+    formatTime(date) {
+      const now = new Date();
+      const diff = now - date;
+      const minutes = Math.floor(diff / 60000);
+
+      if (minutes < 1) return "Just now";
+      if (minutes < 60) return `${minutes}m ago`;
+
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `${hours}h ago`;
+
+      return date.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
     }
 
     toggleWidget() {
@@ -435,42 +542,127 @@
       const messageId = `msg-${Date.now()}-${Math.random()
         .toString(36)
         .substr(2, 9)}`;
+      const timestamp = new Date();
       const messageEl = document.createElement("div");
       messageEl.className = `ai-widget-message ai-widget-message-${type}`;
       messageEl.id = messageId;
 
+      let messageHTML = "";
+
       if (type === "user") {
-        messageEl.innerHTML = `<div class="ai-widget-message-content">${this.escapeHtml(
-          content
-        )}</div>`;
+        messageHTML = `
+          <div class="ai-widget-message-wrapper">
+            <div class="ai-widget-message-content">${this.escapeHtml(
+              content
+            )}</div>
+          </div>
+          <div class="ai-widget-message-time">${this.formatTime(
+            timestamp
+          )}</div>
+        `;
       } else if (type === "assistant") {
-        messageEl.innerHTML = `<div class="ai-widget-message-content">${this.parseMarkdown(
-          content
-        )}</div>`;
-      } else if (type === "loading") {
-        messageEl.innerHTML = `
-          <div class="ai-widget-message-content">
-            <div class="ai-widget-typing-indicator">
-              <span></span><span></span><span></span>
+        messageHTML = `
+          <div class="ai-widget-message-wrapper">
+            <div class="ai-widget-avatar" aria-label="AI Assistant">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+              </svg>
             </div>
-            <span>${content}</span>
+            <div class="ai-widget-message-content">${this.parseMarkdown(
+              content
+            )}</div>
+          </div>
+          <div class="ai-widget-message-actions">
+            <button class="ai-widget-copy-btn" onclick="window.aiWidgetInstance.copyMessage('${messageId}')" aria-label="Copy message">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <div class="ai-widget-message-time">${this.formatTime(
+            timestamp
+          )}</div>
+        `;
+      } else if (type === "loading") {
+        messageHTML = `
+          <div class="ai-widget-message-wrapper">
+            <div class="ai-widget-avatar" aria-label="AI Assistant">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+              </svg>
+            </div>
+            <div class="ai-widget-message-content">
+              <div class="ai-widget-typing-indicator">
+                <span></span><span></span><span></span>
+              </div>
+              <span>${content}</span>
+            </div>
           </div>
         `;
       } else if (type === "error") {
-        messageEl.innerHTML = `<div class="ai-widget-message-content ai-widget-error">${this.escapeHtml(
-          content
-        )}</div>`;
+        messageHTML = `
+          <div class="ai-widget-message-wrapper">
+            <div class="ai-widget-message-content ai-widget-error">${this.escapeHtml(
+              content
+            )}</div>
+          </div>
+        `;
       } else if (type === "system") {
-        messageEl.innerHTML = `<div class="ai-widget-message-content ai-widget-system">${this.escapeHtml(
-          content
-        )}</div>`;
+        messageHTML = `
+          <div class="ai-widget-message-wrapper">
+            <div class="ai-widget-message-content ai-widget-system">${this.escapeHtml(
+              content
+            )}</div>
+          </div>
+        `;
       }
 
+      messageEl.innerHTML = messageHTML;
       this.messageContainer.appendChild(messageEl);
-      this.scrollToBottom();
-      state.messages.push({ id: messageId, type, content });
+
+      if (state.isAtBottom) {
+        this.scrollToBottom();
+      }
+
+      state.messages.push({ id: messageId, type, content, timestamp });
+      state.lastMessageTime = timestamp;
 
       return messageId;
+    }
+
+    copyMessage(messageId) {
+      const message = state.messages.find((m) => m.id === messageId);
+      if (!message) return;
+
+      navigator.clipboard
+        .writeText(message.content)
+        .then(() => {
+          const btn = document.querySelector(
+            `#${messageId} .ai-widget-copy-btn`
+          );
+          if (btn) {
+            const originalHTML = btn.innerHTML;
+            btn.classList.add("copied");
+            btn.innerHTML = `
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+              <span>Copied!</span>
+            `;
+
+            setTimeout(() => {
+              btn.classList.remove("copied");
+              btn.innerHTML = originalHTML;
+            }, 2000);
+          }
+          this.showToast("Message copied to clipboard", "success");
+        })
+        .catch((err) => {
+          console.error("Failed to copy:", err);
+          this.showToast("Failed to copy message", "error");
+        });
     }
 
     removeMessage(messageId) {
@@ -479,8 +671,17 @@
       state.messages = state.messages.filter((m) => m.id !== messageId);
     }
 
-    scrollToBottom() {
-      this.messageContainer.scrollTop = this.messageContainer.scrollHeight;
+    scrollToBottom(smooth = false) {
+      if (!this.messageContainer) return;
+
+      if (smooth) {
+        this.messageContainer.scrollTo({
+          top: this.messageContainer.scrollHeight,
+          behavior: "smooth",
+        });
+      } else {
+        this.messageContainer.scrollTop = this.messageContainer.scrollHeight;
+      }
     }
 
     renderCart() {
@@ -529,13 +730,18 @@
       state.cart.push(item);
       this.updateCartBadge();
       this.saveCart();
+      this.showToast(`Added ${item.name} to cart`, "success");
     }
 
     removeFromCart(itemId) {
+      const item = state.cart.find((i) => i.id === itemId);
       state.cart = state.cart.filter((item) => item.id !== itemId);
       this.updateCartBadge();
       this.renderCart();
       this.saveCart();
+      if (item) {
+        this.showToast(`Removed ${item.name} from cart`, "default");
+      }
     }
 
     updateCartBadge() {
